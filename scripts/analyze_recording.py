@@ -1,4 +1,4 @@
-"""Replay a legacy 21-column recording through both trackers and compare drift.
+"""Replay 21-column recording through both trackers and compare drift.
 
 Usage:
     python scripts/analyze_recording.py data/extract_Data.txt [--max-samples N]

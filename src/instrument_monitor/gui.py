@@ -1,11 +1,4 @@
 """PyQt5 GUI: trajectory canvas, OpenGL attitude view and the main window.
-
-Modernisations over the legacy single-file GUI:
-* ``QOpenGLWidget`` instead of the deprecated ``QGLWidget``;
-* the 3D trajectory line is updated in place (``set_data_3d``) instead of
-  clearing and re-plotting the whole axes on every refresh;
-* no ``plt.show()`` inside the embedded canvas;
-* one worker lives in exactly one ``QThread`` with a clean shutdown path.
 """
 
 from __future__ import annotations

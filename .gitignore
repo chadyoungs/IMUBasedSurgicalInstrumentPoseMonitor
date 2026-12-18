@@ -21,3 +21,5 @@ recorded_data/
 
 # Large raw sensor recordings (keep out of git and out of package builds)
 data/
+
+.DS_Store

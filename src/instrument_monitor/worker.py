@@ -91,7 +91,7 @@ class AcquisitionWorker(QObject):
                     if recorder is not None:
                         recorder.record(sample, state, rotation)
 
-                    # Sensor -> OpenGL frame remap (legacy convention).
+                    # Sensor -> OpenGL frame remap.
                     self.attitude_updated.emit(angle, axis[0], -axis[2], -axis[1])
 
                     count += 1
