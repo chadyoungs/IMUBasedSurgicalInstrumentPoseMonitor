@@ -26,9 +26,7 @@ def parse_args(argv: list[str] | None = None) -> AppConfig:
     parser.add_argument("--record", type=Path, default=None, metavar="PATH",
                         help="append raw pose/IMU rows to this file")
     parser.add_argument("--model", type=Path, default=None, metavar="PATH",
-                        help="STL model for the attitude view (default: bundled instrument)")
-    parser.add_argument("--legacy-tracking", action="store_true",
-                        help="use the original uncompensated dead-reckoning (for comparison)")
+                        help="STL model for the attitude view (default: first bundled STL)")
     parser.add_argument("--gyro-units", default="deg/s", choices=["deg/s", "rad/s"],
                         help="gyroscope units of the sensor stream (LPMS recordings: deg/s)")
     parser.add_argument("--max-speed", type=float, default=2.0, metavar="MPS",
@@ -50,7 +48,6 @@ def parse_args(argv: list[str] | None = None) -> AppConfig:
         simulate=args.simulate,
         record_path=args.record,
         model_path=args.model,
-        tracking_mode="legacy" if args.legacy_tracking else "stabilized",
         gyro_unit=args.gyro_units,
         max_speed=args.max_speed,
         calibration_samples=args.calibration_samples,

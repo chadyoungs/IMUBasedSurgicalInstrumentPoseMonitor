@@ -4,7 +4,7 @@ Real-time pose (attitude + position) monitoring of a surgical instrument from an
 LP-Research **LPMS-B2 IMU**, rendered with PyQt5: a matplotlib 3D trajectory view
 and an OpenGL attitude view. 
 
-![Running in simulated mode](docs/screenshot_scapel.png)
+![Running in simulated mode](docs/screenshot_scalpel.png)
 
 *Left: 3D trajectory (red) with current position (blue). Right: the instrument
 STL mesh rendered with real-time attitude. Status bar shows the streaming state.*
@@ -19,16 +19,16 @@ Any STL can be loaded with `--model`, e.g. the bundled scalpel sample:
   and GUI are separate, independently testable modules.
 - **Factory-based IMU backends** — real LPMS-B2 hardware or a built-in simulator
   (`--simulate`), so the app and the whole test suite run without a sensor.
-- **ZUPT dead reckoning** — trapezoidal integration of gravity-free acceleration
-  with zero-velocity updates while the instrument is at rest (same parameters
-  as the legacy code: 0.013 g threshold, 2-sample static hold).
+- **Drift-compensated tracking** — world-frame integration of gravity-free
+  acceleration with windowed rest detection, initial/continuous bias
+  calibration, glitch filtering, an adaptive gravity-leakage deadband,
+  gyro-gated velocity handling, ZUPT and retroactive segment de-drift. The
+  full methodology, measured evidence and rejected alternatives are
+  documented in
+  [`docs/signal_processing_methods.md`](docs/signal_processing_methods.md).
 - **Structured logging** — console + optional rotating log file (`--log-file`).
 - **Buffered recording** — optional 21-column raw data file (`--record`), layout
-  compatible with the legacy `extract_Data.txt`.
-- **Drift-compensated tracking** — world-frame integration, bias calibration,
-  gyro-gated reliability, glitch filtering, robust rest detection and ZUPT
-  with retroactive segment de-drift (full methodology below). The
-  uncompensated legacy tracker remains available via `--legacy-tracking`.
+  compatible with the original `extract_Data.txt`.
 - **STL instrument models** — the attitude view renders real instrument
   meshes. Every `.stl` placed in `src/instrument_monitor/resources/` is
   auto-discovered and offered in the GUI's **Model** selector (rename-proof;
@@ -48,12 +48,12 @@ src/instrument_monitor/
 ├── config.py         # frozen AppConfig dataclass
 ├── imu.py            # ImuSample, ImuSource ABC, LPMS-B2 + simulator, factory
 ├── mesh.py           # dependency-free STL parser + display normalisation
-├── processing.py     # quaternion math + PositionTracker (pure, unit-tested)
+├── processing.py     # quaternion math + drift-compensated tracker (pure, unit-tested)
 ├── recording.py      # buffered SampleRecorder (context manager)
 ├── worker.py         # AcquisitionWorker (QObject, runs in one QThread)
 ├── gui.py            # TrajectoryCanvas, AttitudeWidget, MainWindow
 └── logging_setup.py  # console + rotating file logging
-scripts/              # analyze_recording.py: legacy-vs-stabilized replay
+scripts/              # analyze_recording.py: replay a recording and report drift
 tests/                # pytest suite (headless, no hardware needed)
 ```
 
@@ -89,10 +89,7 @@ python -m instrument_monitor --port /dev/tty.usbserial-XXXX --record data/run1.t
 # selector also switches at runtime between all bundled STLs
 python -m instrument_monitor --simulate --model src/instrument_monitor/resources/surgical_instrument.STL
 
-# Compare against the original uncompensated dead-reckoning
-python -m instrument_monitor --simulate --legacy-tracking
-
-# Replay a legacy recording through both trackers
+# Replay a recorded session through the drift-compensated tracker
 python scripts/analyze_recording.py data/extract_Data.txt
 
 # Debug logging to a rotating file
@@ -109,10 +106,10 @@ in the GUI itself.
 pytest                # or: pytest --cov=instrument_monitor
 ```
 
-The suite covers quaternion math, ZUPT physics (constant-acceleration closed
-form, static hold, resume), the stabilized pipeline (bias calibration, glitch
-rejection, rotation gating, adaptive deadband, world-frame closure under
-rotation, round-trip closure, speed clamp), the simulator, the source factory,
+The suite covers quaternion math, the drift-compensated pipeline (bias
+calibration, glitch rejection, rotation gating, adaptive deadband,
+world-frame closure under rotation, round-trip closure, ZUPT rest handling,
+speed clamp), the simulator, the source factory,
 STL parsing (binary/ASCII detection, normalisation, normal permutation), the
 recorder file format, the worker loop (throttling, error propagation, stop
 semantics) and CLI parsing. Qt runs headless (`QT_QPA_PLATFORM=offscreen`).

@@ -25,12 +25,7 @@ class AppConfig:
     # Emit a trajectory update every N samples (50 -> 0.5 s at 100 Hz).
     trajectory_period: int = 50
 
-    # Dead-reckoning parameters (kept identical to the legacy implementation).
-    motion_threshold: float = 0.013  # |linear acceleration| threshold in g
-    static_hold: int = 2  # consecutive static samples before zero-velocity update
-
-    # Drift-compensated tracking pipeline ("stabilized" or "legacy").
-    tracking_mode: str = "stabilized"
+    # Drift-compensated tracking pipeline.
     gyro_unit: str = "deg/s"  # LPMS recordings are deg/s; set "rad/s" if needed
     max_speed: float = 2.0  # physiological clamp for hand motion, m/s
     calibration_samples: int = 200  # static samples for initial bias calibration
@@ -39,7 +34,7 @@ class AppConfig:
     record_path: Path | None = None
 
     # 3D instrument model shown in the attitude view.
-    # None -> bundled default (resources/instrument.stl); missing -> box proxy.
+    # None -> first auto-discovered bundled STL; missing path -> box proxy.
     model_path: Path | None = None
 
     # Logging.

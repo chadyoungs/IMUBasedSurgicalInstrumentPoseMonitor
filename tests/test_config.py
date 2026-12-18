@@ -37,13 +37,11 @@ def test_cli_model_path():
     assert parse_args([]).model_path is None
 
 
-def test_cli_tracking_flags():
-    config = parse_args(["--legacy-tracking", "--gyro-units", "rad/s", "--max-speed", "1.5"])
-    assert config.tracking_mode == "legacy"
+def test_cli_sensor_flags():
+    config = parse_args(["--gyro-units", "rad/s", "--max-speed", "1.5"])
     assert config.gyro_unit == "rad/s"
     assert config.max_speed == 1.5
     default = parse_args([])
-    assert default.tracking_mode == "stabilized"
     assert default.gyro_unit == "deg/s"
 
 

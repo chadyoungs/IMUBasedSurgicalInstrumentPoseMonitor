@@ -1,11 +1,12 @@
-"""Replay 21-column recording through both trackers and compare drift.
+"""Replay a 21-column recording through the drift-compensated tracker.
 
 Usage:
     python scripts/analyze_recording.py data/extract_Data.txt [--max-samples N]
 
-Expected input: whitespace-separated rows recorded by the legacy GUI
+Expected input: whitespace-separated rows recorded by the original GUI
 (px py pz r11..r33 vx vy vz ax ay az gx gy gz), acceleration in g,
-gyroscope in deg/s, 100 Hz.
+gyroscope in deg/s, 100 Hz. The tracker metrics are printed next to the
+position column that the GUI recorded at acquisition time.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from instrument_monitor.processing import DriftCompensatedTracker, PositionTracker  # noqa: E402
+from instrument_monitor.processing import DriftCompensatedTracker  # noqa: E402
 
 
 def longest_quiet_stretch(gyro_norm: np.ndarray, threshold: float = 3.0) -> tuple[int, int]:
@@ -61,34 +62,24 @@ def main() -> None:
     print(f"Longest gyro-quiet stretch: {s * args.dt:.1f}..{e * args.dt:.1f} s "
           f"({(e - s) * args.dt:.1f} s)\n")
 
-    trackers = {
-        "legacy": PositionTracker(args.dt),
-        "stabilized": DriftCompensatedTracker(args.dt),
-    }
-    rows = []
-    for name, tracker in trackers.items():
-        # The legacy tracker reproduces the original sensor-frame behaviour;
-        # the stabilized one integrates in the world frame.
-        rots = None if name == "legacy" else rotations
-        pos, speeds = replay(tracker, linacc, gyro, rots)
-        rows.append(
-            (
-                name,
-                np.linalg.norm(pos, axis=1).max(),
-                np.linalg.norm(pos[-1]),
-                speeds.max(),
-                np.linalg.norm(pos[e - 1] - pos[s]),
-            )
-        )
-    rows.append(
+    tracker = DriftCompensatedTracker(args.dt)
+    pos, speeds = replay(tracker, linacc, gyro, rotations)
+    rows = [
         (
-            "recorded (legacy GUI)",
+            "stabilized",
+            np.linalg.norm(pos, axis=1).max(),
+            np.linalg.norm(pos[-1]),
+            speeds.max(),
+            np.linalg.norm(pos[e - 1] - pos[s]),
+        ),
+        (
+            "recorded (GUI file)",
             np.linalg.norm(recorded_pos, axis=1).max(),
             np.linalg.norm(recorded_pos[-1]),
             float("nan"),
             np.linalg.norm(recorded_pos[e - 1] - recorded_pos[s]),
-        )
-    )
+        ),
+    ]
 
     header = f"{'tracker':<22}{'max |pos| [m]':>15}{'final |pos| [m]':>17}{'max speed [m/s]':>17}{'quiet drift [m]':>17}"
     print(header)

@@ -1,9 +1,11 @@
-"""Pure kinematics: quaternion helpers and ZUPT dead-reckoning.
+"""Pure kinematics: quaternion helpers and drift-compensated dead reckoning.
 
 Everything here is free of Qt / hardware dependencies and fully unit-tested.
-The integration scheme reproduces the legacy implementation exactly:
-trapezoidal velocity integration while moving, and a zero-velocity update
-(ZUPT) after ``static_hold`` consecutive near-static samples.
+The per-sample pipeline combines robust windowed rest detection, initial and
+continuous bias calibration, single-sample glitch rejection, an adaptive
+gravity-leakage deadband, rotation-gated velocity handling, world-frame
+integration and zero-velocity updates (ZUPT) with retroactive segment
+de-drift.
 """
 
 from __future__ import annotations
@@ -53,79 +55,17 @@ def quaternion_to_axis_angle(q: NDArray[np.float64]) -> tuple[float, Vector3]:
 
 @dataclass
 class MotionState:
-    """Instantaneous translational state produced by :class:`PositionTracker`."""
+    """Instantaneous translational state produced by :class:`DriftCompensatedTracker`."""
 
     position: Vector3 = field(default_factory=lambda: np.zeros(3))
     velocity: Vector3 = field(default_factory=lambda: np.zeros(3))
-    moving: bool = False
-
-
-class PositionTracker:
-    """Dead-reckoning position tracker with zero-velocity updates (ZUPT).
-
-    Args:
-        dt: Integration step in seconds (1 / stream frequency).
-        motion_threshold: Linear-acceleration magnitude threshold in g.
-        static_hold: Number of consecutive static samples before velocity is
-            forced to zero and position is frozen.
-        gravity: Gravitational acceleration used to convert g to m/s^2.
-    """
-
-    def __init__(
-        self,
-        dt: float,
-        motion_threshold: float = 0.013,
-        static_hold: int = 2,
-        gravity: float = GRAVITY,
-    ) -> None:
-        if dt <= 0:
-            raise ValueError("dt must be positive")
-        self._dt = dt
-        self._threshold = motion_threshold
-        self._static_hold = static_hold
-        self._gravity = gravity
-        self.reset()
-
-    def reset(self) -> None:
-        """Reset position, velocity and internal history to the origin."""
-        self._position = np.zeros(3)
-        self._velocity = np.zeros(3)
-        self._prev_accel = np.zeros(3)
-        self._static_counter = 0
-
-    def update(
-        self,
-        linear_acceleration_g: Vector3,
-        angular_velocity: Vector3 | None = None,  # ignored; interface parity
-        rotation: NDArray[np.float64] | None = None,  # ignored; legacy frame
-    ) -> MotionState:
-        """Integrate one gravity-free acceleration sample (in g)."""
-        accel = np.asarray(linear_acceleration_g, dtype=np.float64) * self._gravity
-        dt = self._dt
-        moving = float(np.linalg.norm(linear_acceleration_g)) > self._threshold
-
-        if moving:
-            self._static_counter = 0
-            delta_v = 0.5 * (accel + self._prev_accel) * dt
-            self._position = self._position + self._velocity * dt + 0.5 * delta_v * dt
-            self._velocity = self._velocity + delta_v
-        else:
-            self._static_counter += 1
-            if self._static_counter >= self._static_hold:
-                # Zero-velocity update: clamp drift while the tool is at rest.
-                self._velocity = np.zeros(3)
-            else:
-                self._position = self._position + self._velocity * dt
-
-        self._prev_accel = accel
-        return MotionState(self._position.copy(), self._velocity.copy(), moving)
 
 
 class StaticDetector:
     """Window-based rest detector using gyroscope magnitude + accel dispersion.
 
-    Far more robust than the legacy instantaneous |a| threshold, which fired
-    on ~70% of moving samples in the reference recording. A window is static
+    Far more robust than an instantaneous |a| threshold, which fired on
+    ~70% of moving samples in the reference recording. A window is static
     only when rotation is quiet AND acceleration is tightly clustered.
 
     Args:
@@ -197,7 +137,7 @@ class DriftCompensatedTracker:
     def __init__(
         self,
         dt: float,
-        motion_threshold: float = 0.02,
+        deadband_base: float = 0.02,
         max_speed: float = 2.0,
         calibration_samples: int = 200,
         gyro_unit: str = "deg/s",
@@ -213,7 +153,7 @@ class DriftCompensatedTracker:
         if gyro_unit not in ("deg/s", "rad/s"):
             raise ValueError("gyro_unit must be 'deg/s' or 'rad/s'")
         self._dt = dt
-        self._threshold = motion_threshold
+        self._deadband_base = deadband_base
         self._max_speed = max_speed
         self._calibration_target = calibration_samples
         self._gyro_scale = 180.0 / math.pi if gyro_unit == "rad/s" else 1.0
@@ -257,10 +197,11 @@ class DriftCompensatedTracker:
         Args:
             linear_acceleration_g: Gravity-free acceleration in sensor frame, g.
             angular_velocity: Gyroscope reading in ``gyro_unit`` units.
-            rotation: Sensor-to-world rotation matrix. When given, acceleration
-                is rotated into the world frame before integration (correct
-                for a rotating instrument); bias is removed in sensor frame
-                first because accelerometer bias is sensor-fixed.
+            rotation: Sensor-to-world rotation matrix. Acceleration is rotated
+                into the world frame before integration (correct for a rotating
+                instrument); bias is removed in sensor frame first because
+                accelerometer bias is sensor-fixed. Defaults to identity when
+                omitted (the sensor frame is then treated as the world frame).
         """
         linacc = np.asarray(linear_acceleration_g, dtype=np.float64)
         gyro_deg = np.asarray(angular_velocity, dtype=np.float64) * self._gyro_scale
@@ -270,7 +211,9 @@ class DriftCompensatedTracker:
             return self._handle_static(linacc)
         if not self._calibrated:
             # Hold at the origin until the initial rest calibration is done.
-            return MotionState(self._position.copy(), self._velocity.copy(), False)
+            return MotionState(self._position.copy(), self._velocity.copy())
+        if rotation is None:
+            rotation = np.eye(3)
         return self._handle_motion(linacc, float(np.linalg.norm(gyro_deg)), rotation)
 
     # ------------------------------------------------------------------ #
@@ -301,13 +244,13 @@ class DriftCompensatedTracker:
         self._median_buffer.clear()
         self._was_moving = False
         self._segment_time = 0.0
-        return MotionState(self._position.copy(), self._velocity.copy(), False)
+        return MotionState(self._position.copy(), self._velocity.copy())
 
     def _handle_motion(
         self,
         linacc: Vector3,
         gyro_deg_norm: float,
-        rotation: NDArray[np.float64] | None = None,
+        rotation: NDArray[np.float64],
     ) -> MotionState:
         # Rotation-gated reliability: during fast rotation the sensor's
         # gravity cancellation leaks ~g*sin(attitude error) into "linear"
@@ -318,8 +261,7 @@ class DriftCompensatedTracker:
         reliability = float(np.clip((self._gate_high - gyro_deg_norm) / span, 0.0, 1.0))
 
         corrected = linacc - self._bias  # bias is sensor-fixed
-        if rotation is not None:
-            corrected = rotation @ corrected  # integrate in the world frame
+        corrected = rotation @ corrected  # integrate in the world frame
         self._median_buffer.append(corrected)
         # A partial buffer would let a leading single-sample glitch through
         # (the "median" of one value is the glitch itself); hold until full.
@@ -330,7 +272,7 @@ class DriftCompensatedTracker:
             self._filtered = 0.4 * median + 0.6 * self._filtered
             # Adaptive deadband: gravity leakage grows with rotation rate,
             # so the threshold rises with |gyro| (0.02 g + 0.0015 g/deg/s).
-            deadband = self._threshold + self._deadband_gain * gyro_deg_norm
+            deadband = self._deadband_base + self._deadband_gain * gyro_deg_norm
             accel = (
                 self._filtered * self._gravity * reliability
                 if np.linalg.norm(self._filtered) > deadband
@@ -353,13 +295,11 @@ class DriftCompensatedTracker:
         self._prev_accel = accel
         self._was_moving = True
         self._segment_time += dt
-        return MotionState(self._position.copy(), self._velocity.copy(), True)
+        return MotionState(self._position.copy(), self._velocity.copy())
 
 
-def create_tracker(config: AppConfig) -> PositionTracker | DriftCompensatedTracker:
-    """Factory: build the tracker selected by configuration."""
-    if config.tracking_mode == "legacy":
-        return PositionTracker(config.dt, config.motion_threshold, config.static_hold)
+def create_tracker(config: AppConfig) -> DriftCompensatedTracker:
+    """Build the drift-compensated tracker from the application config."""
     return DriftCompensatedTracker(
         dt=config.dt,
         max_speed=config.max_speed,

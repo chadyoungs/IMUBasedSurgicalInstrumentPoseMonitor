@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 
 from instrument_monitor.imu import ImuSource
-from instrument_monitor.processing import PositionTracker
+from instrument_monitor.processing import DriftCompensatedTracker
 from instrument_monitor.worker import AcquisitionWorker
 
 
@@ -59,7 +59,10 @@ def test_worker_emits_throttled_updates(make_sample):
     n = 120
     samples = [make_sample(linacc=(0.1, 0.0, 0.0)) for _ in range(n)]
     source = FakeSource(samples)
-    worker = AcquisitionWorker(source, PositionTracker(dt=0.01), trajectory_period=50)
+    worker = AcquisitionWorker(
+        source, DriftCompensatedTracker(dt=0.01, calibration_samples=0),
+        trajectory_period=50,
+    )
     source.stop_callback = worker.request_stop
     events = _collect(worker)
 
@@ -78,7 +81,9 @@ def test_worker_records_raw_data(tmp_path, make_sample):
     path = tmp_path / "raw.txt"
     samples = [make_sample() for _ in range(10)]
     source = FakeSource(samples)
-    worker = AcquisitionWorker(source, PositionTracker(dt=0.01), record_path=path)
+    worker = AcquisitionWorker(
+        source, DriftCompensatedTracker(dt=0.01, calibration_samples=0), record_path=path
+    )
     source.stop_callback = worker.request_stop
 
     worker.run()
@@ -88,7 +93,9 @@ def test_worker_records_raw_data(tmp_path, make_sample):
 
 
 def test_worker_reports_connection_error():
-    worker = AcquisitionWorker(BrokenSource(), PositionTracker(dt=0.01))
+    worker = AcquisitionWorker(
+        BrokenSource(), DriftCompensatedTracker(dt=0.01, calibration_samples=0)
+    )
     events = _collect(worker)
 
     worker.run()
@@ -100,7 +107,9 @@ def test_worker_reports_connection_error():
 
 def test_stop_request_is_immediate(make_sample):
     source = FakeSource([make_sample()])
-    worker = AcquisitionWorker(source, PositionTracker(dt=0.01))
+    worker = AcquisitionWorker(
+        source, DriftCompensatedTracker(dt=0.01, calibration_samples=0)
+    )
     worker.request_stop()  # pre-set: loop must not consume any sample
     events = _collect(worker)
 

@@ -109,7 +109,12 @@ limit, see below).
 ### 3. Measured results
 
 Replay of the full reference recording
-(`python scripts/analyze_recording.py data/extract_Data.txt`):
+(`python scripts/analyze_recording.py data/extract_Data.txt`): the script
+prints the stabilized tracker metrics next to the position columns that the
+original GUI recorded at acquisition time. The uncompensated tracker of the
+original single-file implementation has been removed from the codebase; the
+historical "legacy" figures quoted in the rationale sections below were
+measured with that removed implementation and are kept as evidence only.
 
 | tracker | max pos | final pos | max speed | drift in 312 s rest |
 |---|---|---|---|---|

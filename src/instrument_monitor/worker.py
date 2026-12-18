@@ -1,9 +1,10 @@
 """Qt acquisition worker.
 
-Runs in a single dedicated QThread (the legacy code moved one worker into two
-threads and re-triggered ``work`` on ``thread.finished`` — both were bugs).
-The worker owns the IMU source lifecycle, integrates position, optionally
-records raw data, and publishes throttled Qt signals to the GUI thread.
+Runs in a single dedicated QThread (the original single-file implementation
+moved one worker into two threads and re-triggered ``work`` on
+``thread.finished`` — both were bugs). The worker owns the IMU source
+lifecycle, integrates position, optionally records raw data, and publishes
+throttled Qt signals to the GUI thread.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from PyQt5.QtCore import QObject, pyqtSignal, pyqtSlot
 
 from .imu import ImuSource
 from .processing import (
-    PositionTracker,
+    DriftCompensatedTracker,
     quaternion_to_axis_angle,
     quaternion_to_rotation_matrix,
 )
@@ -48,7 +49,7 @@ class AcquisitionWorker(QObject):
     def __init__(
         self,
         source: ImuSource,
-        tracker: PositionTracker,
+        tracker: DriftCompensatedTracker,
         trajectory_period: int = 50,
         record_path: Path | None = None,
     ) -> None:

@@ -8,7 +8,6 @@ import pytest
 from instrument_monitor.config import AppConfig
 from instrument_monitor.processing import (
     DriftCompensatedTracker,
-    PositionTracker,
     StaticDetector,
     create_tracker,
 )
@@ -67,17 +66,14 @@ class TestDriftCompensatedTracker:
             state = tracker.update(np.array([0.5, 0.0, 0.0]), ACTIVE_GYRO)
         np.testing.assert_allclose(state.position, ZERO)
 
-    def test_constant_bias_above_legacy_threshold_stays_at_origin(self):
-        # 0.02 g exceeds the legacy 0.013 g threshold: the legacy tracker
-        # integrates it into metres of drift; the stabilized one absorbs it.
+    def test_constant_bias_is_absorbed_at_rest(self):
+        # A constant 0.02 g bias present during the static phase is estimated
+        # by the calibration/EMA and must never integrate into position.
         bias = np.array([0.0, 0.0, 0.02])
-        legacy = PositionTracker(DT)
         stabilized = DriftCompensatedTracker(DT, calibration_samples=100)
         for _ in range(1000):
-            legacy_state = legacy.update(bias)
-            stable_state = stabilized.update(bias, ZERO)
-        assert np.linalg.norm(legacy_state.position) > 1.0  # metres of drift
-        np.testing.assert_allclose(stable_state.position, ZERO, atol=1e-9)
+            state = stabilized.update(bias, ZERO)
+        np.testing.assert_allclose(state.position, ZERO, atol=1e-9)
 
     def test_round_trip_motion_returns_near_start(self):
         tracker = DriftCompensatedTracker(DT, calibration_samples=100)
@@ -144,10 +140,22 @@ class TestDriftCompensatedTracker:
         assert np.linalg.norm(state.velocity) <= 2.0 + 1e-9
 
     def test_gyro_unit_conversion(self):
-        gyro_rad = np.array([0.5, 0.0, 0.0])  # 28.6 deg/s -> moving
-        tracker = DriftCompensatedTracker(DT, calibration_samples=0, gyro_unit="rad/s")
-        moving = tracker.update(np.array([0.1, 0.0, 0.0]), gyro_rad)
-        assert moving.moving
+        # The same physical rotation expressed in deg/s and rad/s must drive
+        # the pipeline to identical trajectories.
+        n = 300
+        accel = np.array([0.05, 0.0, 0.0])
+        gyro_deg = np.array([8.0, 0.0, 0.0])
+        gyro_rad = gyro_deg * np.pi / 180.0
+
+        tracker_deg = DriftCompensatedTracker(DT, calibration_samples=0)
+        tracker_rad = DriftCompensatedTracker(
+            DT, calibration_samples=0, gyro_unit="rad/s"
+        )
+        for _ in range(n):
+            state_deg = tracker_deg.update(accel, gyro_deg)
+            state_rad = tracker_rad.update(accel, gyro_rad)
+        np.testing.assert_allclose(state_rad.position, state_deg.position, atol=1e-12)
+        np.testing.assert_allclose(state_rad.velocity, state_deg.velocity, atol=1e-12)
 
     def test_invalid_gyro_unit(self):
         with pytest.raises(ValueError):
@@ -155,9 +163,5 @@ class TestDriftCompensatedTracker:
 
 
 class TestFactory:
-    def test_default_is_stabilized(self):
+    def test_create_tracker_returns_pipeline(self):
         assert isinstance(create_tracker(AppConfig()), DriftCompensatedTracker)
-
-    def test_legacy_mode(self):
-        tracker = create_tracker(AppConfig(tracking_mode="legacy"))
-        assert isinstance(tracker, PositionTracker)

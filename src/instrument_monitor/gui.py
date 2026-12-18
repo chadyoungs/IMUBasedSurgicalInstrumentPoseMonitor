@@ -316,13 +316,9 @@ class MainWindow(QMainWindow):
 
         self.trajectory.clear()
         self._set_running(True)
-        hint = (
-            "hold the instrument still for ~2 s (bias calibration)"
-            if config.tracking_mode == "stabilized"
-            else "legacy tracking"
-        )
         self.statusBar().showMessage(
-            f"Streaming ({'simulated' if config.simulate else config.port}) — {hint}"
+            f"Streaming ({'simulated' if config.simulate else config.port}) — "
+            "hold the instrument still for ~2 s (bias calibration)"
         )
         self._thread.start()
 
