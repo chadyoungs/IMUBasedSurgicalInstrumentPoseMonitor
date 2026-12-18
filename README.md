@@ -27,8 +27,10 @@ Any STL can be loaded with `--model`, e.g. the bundled scalpel sample:
   documented in
   [`docs/signal_processing_methods.md`](docs/signal_processing_methods.md).
 - **Structured logging** — console + optional rotating log file (`--log-file`).
-- **Buffered recording** — optional 21-column raw data file (`--record`), layout
-  compatible with the original `extract_Data.txt`.
+- **Buffered recording** — the GUI's *Record to file* checkbox (or the
+  `--record` CLI flag) writes the same 21-column layout for both real hardware
+  and the simulator; the file opens once and is buffered, with a timestamped
+  default path under `data/`.
 - **STL instrument models** — the attitude view renders real instrument
   meshes. Every `.stl` placed in `src/instrument_monitor/resources/` is
   auto-discovered and offered in the GUI's **Model** selector (rename-proof;
@@ -96,8 +98,10 @@ python scripts/analyze_recording.py data/extract_Data.txt
 python -m instrument_monitor --simulate --log-level DEBUG --log-file logs/monitor.log
 ```
 
-The port, simulator toggle and Connect/Disconnect controls are also available
-in the GUI itself.
+The port, simulator toggle, Record to file option (file picker included) and
+Connect/Disconnect controls are also available in the GUI itself. Recording
+starts on Connect and stops on Disconnect; it works identically for real
+hardware and the simulator.
 
 
 ## Tests
@@ -112,12 +116,14 @@ world-frame closure under rotation, round-trip closure, ZUPT rest handling,
 speed clamp), the simulator, the source factory,
 STL parsing (binary/ASCII detection, normalisation, normal permutation), the
 recorder file format, the worker loop (throttling, error propagation, stop
-semantics) and CLI parsing. Qt runs headless (`QT_QPA_PLATFORM=offscreen`).
+semantics), the GUI recording controls (default state, CLI pre-fill, empty-path
+guard, worker wiring) and CLI parsing. Qt runs headless (`QT_QPA_PLATFORM=offscreen`).
 
 
 ## Raw data format
 
-`--record` appends whitespace-separated rows with a header line:
+The `--record` flag (or the GUI Record to file option) appends
+whitespace-separated rows with a header line:
 
 ```
 px py pz  r11 r12 r13 r21 r22 r23 r31 r32 r33  vx vy vz  ax ay az  gx gy gz

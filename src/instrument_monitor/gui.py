@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from collections import deque
 from dataclasses import replace
+from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -224,6 +226,16 @@ class MainWindow(QMainWindow):
         self.connect_btn.clicked.connect(self.start_acquisition)
         self.disconnect_btn.clicked.connect(self.stop_acquisition)
 
+        self.record_check = QCheckBox("Record to file")
+        self.record_path_edit = QLineEdit()
+        self.record_browse_btn = QPushButton("Browse...")
+        self.record_browse_btn.clicked.connect(self._browse_record_file)
+        if config.record_path is not None:
+            self.record_check.setChecked(True)
+            self.record_path_edit.setText(str(config.record_path))
+        else:
+            self.record_path_edit.setText(str(self._default_record_path()))
+
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Port:"))
         controls.addWidget(self.port_edit, stretch=1)
@@ -233,6 +245,11 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.connect_btn)
         controls.addWidget(self.disconnect_btn)
 
+        record_layout = QHBoxLayout()
+        record_layout.addWidget(self.record_check)
+        record_layout.addWidget(self.record_path_edit, stretch=1)
+        record_layout.addWidget(self.record_browse_btn)
+
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(self.trajectory)
         splitter.addWidget(self.attitude)
@@ -241,6 +258,7 @@ class MainWindow(QMainWindow):
         central = QWidget()
         layout = QVBoxLayout(central)
         layout.addLayout(controls)
+        layout.addLayout(record_layout)
         layout.addWidget(splitter, stretch=1)
         self.setCentralWidget(central)
         self.statusBar().showMessage("Idle")
@@ -285,14 +303,45 @@ class MainWindow(QMainWindow):
         self.attitude.set_mesh(self._load_mesh(path))
 
     # ------------------------------------------------------------------ #
+    # Recording path selection
+    # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def _default_record_path() -> Path:
+        """Timestamped file under data/ so sessions do not overwrite each other."""
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        return Path("data") / f"run_{stamp}.txt"
+
+    def _browse_record_file(self) -> None:
+        start = self.record_path_edit.text().strip() or str(self._default_record_path())
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Recording file", start, "Text files (*.txt);;All files (*.*)"
+        )
+        if path:
+            self.record_path_edit.setText(path)
+            self.record_check.setChecked(True)
+
+    def _resolve_record_path(self) -> Path | None:
+        """Recording file selected in the UI, or None when recording is off."""
+        if not self.record_check.isChecked():
+            return None
+        raw = self.record_path_edit.text().strip()
+        return Path(raw) if raw else None
+
+    # ------------------------------------------------------------------ #
     # Acquisition lifecycle
     # ------------------------------------------------------------------ #
 
     def start_acquisition(self) -> None:
+        record_path = self._resolve_record_path()
+        if self.record_check.isChecked() and record_path is None:
+            QMessageBox.warning(self, "Recording", "Enter a recording file or uncheck Record to file.")
+            return
         config = replace(
             self._config,
             port=self.port_edit.text().strip() or self._config.port,
             simulate=self.simulate_check.isChecked(),
+            record_path=record_path,
         )
         tracker = create_tracker(config)
         try:
@@ -316,8 +365,9 @@ class MainWindow(QMainWindow):
 
         self.trajectory.clear()
         self._set_running(True)
+        recording = f" — recording to {config.record_path.name}" if config.record_path else ""
         self.statusBar().showMessage(
-            f"Streaming ({'simulated' if config.simulate else config.port}) — "
+            f"Streaming ({'simulated' if config.simulate else config.port}){recording} — "
             "hold the instrument still for ~2 s (bias calibration)"
         )
         self._thread.start()
@@ -343,6 +393,9 @@ class MainWindow(QMainWindow):
         self.disconnect_btn.setEnabled(running)
         self.port_edit.setEnabled(not running)
         self.simulate_check.setEnabled(not running)
+        self.record_check.setEnabled(not running)
+        self.record_path_edit.setEnabled(not running)
+        self.record_browse_btn.setEnabled(not running)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         self.stop_acquisition()
